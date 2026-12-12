@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>底质标注撤回重训 · 图块实验页</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>底质标注撤回重训实验</h1>
+  <p class="sub">80 块双人复判图块 · 锁定初始权重与更新批次 · 撤回错标后回滚原初值重训 · 逐类得分差 ≤ 0.0004</p>
+</header>
+
+<main>
+  <!-- 实验对照 -->
+  <section class="card" id="experiment">
+    <h2>对照实验</h2>
+    <div class="locked-params" id="lockedParams"></div>
+    <div class="steps">
+      <ol>
+        <li>锁死初始权重 <code>W0</code> 与 10 次更新批次（两进程奇偶分片、固定聚合顺序）。</li>
+        <li><strong>参考组</strong>：最终有效标注直接集中训练。</li>
+        <li><strong>对照组</strong>：同批样本拆入两个模拟进程，错标先生效 4 次更新，撤回到达后回滚 <code>W0</code> 重算 10 次更新。</li>
+        <li>两组在同一组留出湖格（20 块）上逐类评分，最大差值阈值 0.0004。</li>
+      </ol>
+    </div>
+    <div class="controls">
+      <label for="retractTarget">撤回目标湖格：</label>
+      <select id="retractTarget"></select>
+      <button id="runBtn">运行对照实验</button>
+    </div>
+    <div id="resultSummary" class="result-summary"></div>
+    <table class="scores" id="scoreTable">
+      <thead>
+        <tr><th>底质类别</th><th>参考组得分（F1）</th><th>撤回重训得分（F1）</th><th>绝对差值</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <details class="log-wrap">
+      <summary>两进程模拟时间线</summary>
+      <pre id="simLog"></pre>
+    </details>
+  </section>
+
+  <!-- 改动湖格回查 -->
+  <section class="card" id="registry">
+    <h2>标注改动回查</h2>
+    <div class="lookup">
+      <input type="text" id="lookupInput" placeholder="输入湖格编号回查，如 LG-006">
+      <div id="lookupResult"></div>
+    </div>
+    <table id="changeTable">
+      <thead>
+        <tr><th>湖格编号</th><th>撤回前标注</th><th>最终有效标注</th><th>撤回时间</th><th>原因</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- 样本总表 -->
+  <section class="card" id="samples">
+    <h2>图块样本（80 块 · 双人复判）</h2>
+    <div class="stats" id="sampleStats"></div>
+    <div class="table-scroll">
+      <table id="sampleTable">
+        <thead>
+          <tr>
+            <th>湖格编号</th><th>复判人 A</th><th>复判人 B</th><th>最终有效标注</th>
+            <th>复判状态</th><th>划分</th><th>标注版本</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="envInfo"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="experiment.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

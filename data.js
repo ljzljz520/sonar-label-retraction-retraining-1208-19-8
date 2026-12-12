@@ -116,5 +116,153 @@
     return { samples, train, heldout, changeLog, seed: SEED };
   }
 
-  return { SEED, CLASSES, FEATURE_NAMES, buildDataset };
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function stamp(step) {
+    const hh = 10 + Math.floor(step / 3600);
+    const mm = Math.floor((step % 3600) / 60);
+    const ss = step % 60;
+    return `2026-12-05 ${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+  }
+
+  function submissionId(caseId, seat, version) {
+    return `${caseId}:${seat}:v${version}`;
+  }
+
+  /*
+   * 60 个争议案：每案由两位判读人各自提交候选底质，覆盖
+   * 直接一致、撤回后一致、直接分歧转裁定、撤回后仍分歧转裁定。
+   * 前 30 案标记为 replay，用于锁定检查点的两席重放核对。
+   */
+  function buildDisputedCases(dataset) {
+    const ds = dataset || buildDataset();
+    const scenarios = ['retract_and_agree', 'dispute_arbitrate', 'agree', 'retract_then_arbitrate'];
+
+    const mandatory = ds.samples.filter(s => s.reviewerA !== s.reviewerB || s.hasRetractable);
+    const mandatoryIds = new Set(mandatory.map(s => s.id));
+    const others = ds.samples.filter(s => !mandatoryIds.has(s.id));
+
+    const rng = mulberry32(SEED ^ 0x51ed270b);
+    for (let i = others.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [others[i], others[j]] = [others[j], others[i]];
+    }
+
+    const replaySamples = mandatory.slice(0, 30).concat(others.slice(0, Math.max(0, 30 - mandatory.length)));
+    const extraSamples = others.slice(
+      Math.max(0, 30 - mandatory.length),
+      Math.max(0, 60 - mandatory.length)
+    );
+    replaySamples.sort((a, b) => a.index - b.index);
+    extraSamples.sort((a, b) => a.index - b.index);
+
+    function makeCase(sample, ordinal, replay) {
+      const caseId = 'DC-' + pad3(ordinal + 1);
+      const truth = sample.trueLabel;
+      const scenario = scenarios[ordinal % scenarios.length];
+      const offsets = [1, 2, 3];
+      const wrong = (truth + offsets[ordinal % 3]) % 4;
+      const wrong2 = (truth + offsets[(ordinal + 1) % 3]) % 4;
+      const steps = [];
+      let t = 0;
+      const push = (op, extra) => {
+        steps.push({
+          op,
+          time: stamp(ordinal * 64 + t),
+          ...extra,
+        });
+        t++;
+      };
+      const submit = (seat, version, label) => push('submit', {
+        seat, version, label,
+        features: sample.features.slice(),
+      });
+      const sign = (seat, version) => push('sign', { seat, version });
+      const retract = (seat, version) => push('retract', { seat, version });
+      const arbitrate = () => push('arbitrate', {
+        arbiter: '第三人-裁定组',
+        label: truth,
+        reason: scenario === 'dispute_arbitrate'
+          ? '两席签认版本内容不一致，转第三人裁定'
+          : '撤回后两席仍无法签认同一版本，转第三人裁定',
+      });
+
+      if (scenario === 'agree') {
+        submit('A', 1, truth);
+        submit('B', 1, truth);
+        sign('A', 1);
+        sign('B', 1);
+      } else if (scenario === 'retract_and_agree') {
+        submit('A', 1, wrong);
+        submit('B', 1, truth);
+        sign('B', 1);
+        retract('A', 1);
+        submit('A', 2, truth);
+        submit('B', 2, truth);
+        sign('A', 2);
+        sign('B', 2);
+      } else if (scenario === 'dispute_arbitrate') {
+        submit('A', 1, wrong);
+        submit('B', 1, truth);
+        sign('A', 1);
+        sign('B', 1);
+        arbitrate();
+      } else {
+        submit('A', 1, wrong);
+        submit('B', 1, truth);
+        sign('B', 1);
+        retract('A', 1);
+        submit('A', 2, wrong2);
+        sign('A', 2);
+        arbitrate();
+      }
+
+      const lateCopies = [];
+      for (const step of steps) {
+        if (step.op !== 'retract') continue;
+        const source = steps.find(s =>
+          s.op === 'submit' && s.seat === step.seat && s.version === step.version);
+        if (!source) continue;
+        lateCopies.push({
+          submissionId: submissionId(caseId, step.seat, step.version),
+          fromSeat: step.seat,
+          toSeat: step.seat === 'A' ? 'B' : 'A',
+          tileId: sample.id,
+          version: step.version,
+          label: source.label,
+          features: source.features.slice(),
+          retracted: true,
+          deliveredAt: step.time,
+        });
+      }
+
+      return {
+        caseId,
+        tileId: sample.id,
+        sampleIndex: sample.index,
+        trueLabel: truth,
+        expectedFinalLabel: truth,
+        features: sample.features.slice(),
+        scenario,
+        replay,
+        steps,
+        lateCopies,
+        retractedSubmissions: lateCopies.map(c => c.submissionId),
+      };
+    }
+
+    const replayCases = replaySamples.map((s, i) => makeCase(s, i, true));
+    const extraCases = extraSamples.map((s, i) => makeCase(s, 30 + i, false));
+    const cases = replayCases.concat(extraCases);
+
+    return {
+      cases,
+      replayCases,
+      count: cases.length,
+      replayCount: replayCases.length,
+      scenarios: scenarios.slice(),
+    };
+  }
+
+  return { SEED, CLASSES, FEATURE_NAMES, buildDataset, buildDisputedCases };
 });

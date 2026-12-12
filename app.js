@@ -2,10 +2,13 @@
 (function () {
   'use strict';
 
-  const { CLASSES, buildDataset } = window.SubstrateData;
+  const { CLASSES, buildDataset, buildDisputedCases } = window.SubstrateData;
   const Exp = window.SubstrateExperiment;
+  const Signoff = window.SubstrateSignoff;
+  const Replay = window.SubstrateReplay;
 
   const dataset = buildDataset();
+  const disputed = buildDisputedCases(dataset);
   const $ = sel => document.querySelector(sel);
 
   function fmt(v, digits = 6) { return Number(v).toFixed(digits); }
@@ -144,12 +147,128 @@
       `运行环境：逻辑核数 ${cores}（性能门槛按 4 核设定：重算 10 次更新 ≤ 5000 ms） · 数据与初始权重由固定种子 ${dataset.seed} 确定性生成`;
   }
 
+  const SCENARIO_LABEL = {
+    agree: '直接一致',
+    retract_and_agree: '撤回后一致',
+    dispute_arbitrate: '分歧转裁定',
+    retract_then_arbitrate: '撤回后仍分歧',
+  };
+
+  function activeSubmissions(state, seat) {
+    const subs = state.subs[seat];
+    const list = Object.keys(subs).map(v => subs[v])
+      .filter(s => !s.retracted && !state.retractedIds.has(s.submissionId))
+      .sort((a, b) => a.version - b.version);
+    return list.length ? list.map(s => `v${s.version} ${CLASSES[s.label]}`).join(' → ') : '—';
+  }
+
+  function renderDisputes() {
+    const states = disputed.cases.map(c => ({
+      def: c,
+      state: Signoff.processCase(c),
+    }));
+
+    const paths = { 'dual-sign': 0, arbitrated: 0 };
+    let verifyOk = 0, late = 0, mismatched = 0;
+    const rows = states.map(({ def, state }) => {
+      if (state.record) {
+        paths[state.path] = (paths[state.path] || 0) + 1;
+        if (Signoff.verifyRecord(state.record).ok) verifyOk++;
+      }
+      late += def.lateCopies.length;
+      const ok = state.finalLabel === def.expectedFinalLabel;
+      if (!ok) mismatched++;
+      const pathText = state.locked
+        ? (state.path === 'dual-sign' ? '双签同版本放行' : '第三人裁定放行')
+        : '未敲定';
+      const verify = state.record && Signoff.verifyRecord(state.record).ok
+        ? '<span class="tag ok">可复算</span>'
+        : '<span class="tag changed">不可复算</span>';
+      const conclusion = state.locked
+        ? `<strong>${CLASSES[state.finalLabel]}</strong>`
+        : '<span class="tag changed">待裁定</span>';
+      const lateCell = def.lateCopies.length
+        ? `<span class="tag changed">${def.lateCopies.length} 份已剔除</span>`
+        : '—';
+      return `<tr>
+        <td>${def.caseId}</td>
+        <td>${def.tileId}</td>
+        <td>${SCENARIO_LABEL[def.scenario] || def.scenario}</td>
+        <td>${activeSubmissions(state, 'A')}</td>
+        <td>${activeSubmissions(state, 'B')}</td>
+        <td>${pathText}</td>
+        <td>${conclusion}</td>
+        <td>${verify}</td>
+        <td>${lateCell}</td>
+      </tr>`;
+    });
+
+    $('#disputeStats').innerHTML = [
+      `争议案 ${disputed.count} 份`,
+      `重放核对 ${disputed.replayCount} 格`,
+      `双签放行 ${paths['dual-sign'] || 0} 份`,
+      `第三人裁定 ${paths.arbitrated || 0} 份`,
+      `记录可复算 ${verifyOk} 份`,
+      `迟到副本剔除 ${late} 份`,
+      mismatched ? `结论异常 ${mismatched} 份` : '结论全部正确',
+    ].map(s => `<span class="stat">${s}</span>`).join('');
+
+    $('#disputeTable tbody').innerHTML = rows.join('');
+  }
+
+  function runReplayView() {
+    const r = Replay.replayCheck(disputed.replayCases);
+    const neg = Replay.replayNegativeControl(disputed.replayCases);
+    $('#replayTable tbody').innerHTML = CLASSES.map((name, c) => `
+      <tr>
+        <td>${name}</td>
+        <td class="num">${fmt(r.basePost[c], 8)}</td>
+        <td class="num">${fmt(r.repPost[c], 8)}</td>
+        <td class="num">${fmt(r.diffs[c], 8)}</td>
+      </tr>`).join('') + `
+      <tr>
+        <td><strong>最大差值</strong></td><td></td><td></td>
+        <td class="num"><strong>${fmt(r.maxDiff, 8)}</strong></td>
+      </tr>`;
+    $('#replaySummary').innerHTML = `
+      <span class="badge ${r.pass ? 'pass' : 'fail'}">
+        逐类最大偏差 ${fmt(r.maxDiff, 8)} / 阈值 0.0002 · ${r.pass ? '通过' : '不通过'}</span>
+      <span class="badge neutral">锁定检查点 ${r.checkpointHash}</span>
+      <span class="badge neutral">证据 ${r.evidenceCount} 条 · 两席 ${r.shardSizes.join(' / ')}</span>
+      <span class="badge ${r.lateAccepted === 0 ? 'pass' : 'fail'}">
+        迟到副本 ${r.lateCopies} 份 · 剔除 ${r.lateDropped} · 混入 ${r.lateAccepted}</span>
+      <span class="badge neutral">负向对照（过滤关闭）最大偏差 ${fmt(neg.maxDiff, 8)}</span>`;
+  }
+
+  function runAuditView() {
+    const a = Replay.concurrentAuditStats(disputed.cases, { trials: 200 });
+    $('#auditSummary').innerHTML = `
+      <span class="badge ${a.pass ? 'pass' : 'fail'}">
+        从最后签认到写图 P95 ${a.p95.toFixed(3)} ms / 上限 100 ms · ${a.pass ? '通过' : '超时'}</span>
+      <span class="badge neutral">中位 ${a.median.toFixed(3)} ms · 最大 ${a.max.toFixed(3)} ms</span>
+      <span class="badge ${a.allCorrect ? 'pass' : 'fail'}">
+        结论正确 ${a.correctCount}/${a.writtenCount}</span>
+      <span class="badge ${a.allVerified ? 'pass' : 'fail'}">
+        写图时复算通过 ${a.verifyOk}/${a.writtenCount}</span>
+      <span class="badge neutral">两席 ${a.seatSizes.join(' / ')} · 轮次 ${a.trials}</span>`;
+    $('#auditStats').innerHTML = [
+      `湖格写图 ${a.uniqueWritten} 块（无重复）`,
+      `单轮总耗时 ${a.totalMs.toFixed(3)} ms`,
+      `每案写图均值 ${(a.written.reduce((s, w) => s + w.writeMs, 0) / a.written.length).toFixed(4)} ms`,
+    ].map(s => `<span class="stat">${s}</span>`).join('');
+  }
+
   renderLockedParams();
   renderRetractOptions();
   renderChangeTable();
   renderSamples();
   renderLookup();
   renderEnv();
+  renderDisputes();
+  runReplayView();
+  runAuditView();
   $('#runBtn').addEventListener('click', runExperiment);
+  $('#replayBtn').addEventListener('click', runReplayView);
+  $('#auditBtn').addEventListener('click', runAuditView);
   runExperiment();
 })();

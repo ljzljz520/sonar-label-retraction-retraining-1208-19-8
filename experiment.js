@@ -216,7 +216,9 @@
 
   return {
     FEATURE_DIM, NUM_CLASSES, LR, NUM_UPDATES, WRONG_LABEL_UPDATES,
-    initWeights, weightHash, trainCentralized, simulateTwoProcessRetraction,
+    initWeights, cloneWeights, weightHash, normalize, forward,
+    zeroGrad, sampleGradient, applyUpdate,
+    trainCentralized, simulateTwoProcessRetraction,
     perClassF1, predict, runExperiment,
   };
 });

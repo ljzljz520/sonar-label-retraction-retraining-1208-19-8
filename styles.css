@@ -158,6 +158,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 
 .table-scroll { overflow-x: auto; max-height: 480px; overflow-y: auto; }
+#disputeTable td { white-space: normal; }
+#disputeTable td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tag {
   display: inline-block;
   padding: 1px 8px;

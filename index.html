@@ -43,6 +43,71 @@
     </details>
   </section>
 
+  <!-- 争议湖格释疑会签 -->
+  <section class="card" id="disputes">
+    <h2>争议湖格释疑会签（60 份）</h2>
+    <div class="steps">
+      <ol>
+        <li>两位判读人各自提交标好的底质样本；会签敲定前都可通过撤回登记表撤回。</li>
+        <li>必须<strong>两位判读人签认同一版本</strong>才放行入图；任一席撤回即作废其签认。</li>
+        <li>两席签认版本或标签不一致 → <strong>转第三人裁定</strong>，裁定结论直接锁定入图。</li>
+        <li>每份记录保存敲定时的候选底质快照与事件前缀，事后可逐位复算。</li>
+      </ol>
+    </div>
+    <div class="stats" id="disputeStats"></div>
+    <div class="table-scroll">
+      <table id="disputeTable">
+        <thead>
+          <tr>
+            <th>争议案</th><th>湖格</th><th>场景</th><th>A 有效提交</th><th>B 有效提交</th>
+            <th>会签路径</th><th>最终结论</th><th>记录复算</th><th>迟到副本</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 分布重放 -->
+  <section class="card" id="replay">
+    <h2>分布重放对账（30 个争议格）</h2>
+    <div class="steps">
+      <ol>
+        <li>锁定同一个模型检查点 <code>W0</code> 与 10 次更新批次。</li>
+        <li><strong>基准</strong>：用最终生效的证据集集中更新，得到逐类基准后验。</li>
+        <li><strong>两席重放</strong>：证据拆成两席，故意把已撤回样本的迟到副本投给另一席。</li>
+        <li>逐类后验与集中基准的最大偏差须 ≤ <code>0.0002</code>。</li>
+      </ol>
+    </div>
+    <div class="controls">
+      <button id="replayBtn">运行分布重放</button>
+    </div>
+    <div id="replaySummary" class="result-summary"></div>
+    <table class="scores" id="replayTable">
+      <thead>
+        <tr><th>底质类别</th><th>集中基准后验</th><th>两席重放后验</th><th>绝对差值</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- 双核并发审核 -->
+  <section class="card" id="audit">
+    <h2>双核并发审核（60 份争议案）</h2>
+    <div class="steps">
+      <ol>
+        <li>两席并行审核 60 份争议案；分歧案由第三席裁定后落定。</li>
+        <li>计时窗口：从<strong>最后一份签认落定</strong>到正确结论写入湖图。</li>
+        <li>P95 延迟须 &lt; <code>100 ms</code>。</li>
+      </ol>
+    </div>
+    <div class="controls">
+      <button id="auditBtn">运行并发审核（200 轮）</button>
+    </div>
+    <div id="auditSummary" class="result-summary"></div>
+    <div class="stats" id="auditStats"></div>
+  </section>
+
   <!-- 改动湖格回查 -->
   <section class="card" id="registry">
     <h2>标注改动回查</h2>
@@ -82,6 +147,8 @@
 
 <script src="data.js"></script>
 <script src="experiment.js"></script>
+<script src="signoff.js"></script>
+<script src="replay.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
